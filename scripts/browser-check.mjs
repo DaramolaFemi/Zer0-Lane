@@ -1,7 +1,7 @@
 import { chromium, webkit, firefox } from '@playwright/test';
 import assert from 'node:assert/strict';
 const engine = process.env.BROWSER || 'chromium';
-const browser = await ({ chromium, webkit, firefox }[engine]).launch({ ...(engine === 'chromium' && process.env.CI !== 'true' ? { channel: 'chrome' } : {}), headless: true });
+const browser = await ({ chromium, webkit, firefox }[engine]).launch({ ...(engine === 'chromium' && process.env.CI !== 'true' ? { executablePath: process.env.CHROME_PATH || undefined } : {}), headless: true });
 const errors = [];
 async function check(width, height, touch = false) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch && engine !== 'firefox' });
@@ -26,13 +26,20 @@ async function check(width, height, touch = false) {
   await page.keyboard.down('ArrowUp'); await page.waitForTimeout(250); await page.keyboard.up('ArrowUp');
   assert.ok(parseFloat(await page.locator('#boost-fill').evaluate(el => el.style.width)) < 100);
   if (touch) {
-    await page.locator('[data-control="left"]').evaluate(button => {
-      button.addEventListener('pointerdown', event => { window.testPointerId = event.pointerId; }, { once: true });
-    });
-    const box = await page.locator('[data-control="left"]').boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
-    await page.locator('[data-control="left"]').dispatchEvent('pointercancel', { pointerId: await page.evaluate(() => window.testPointerId), pointerType: 'mouse', bubbles: true });
-    assert.ok(!(await page.locator('[data-control="left"]').getAttribute('class') || '').includes('pressed'));
+    assert.equal(await page.locator('[data-control]').count(),0);
+    const x=width/2, y=height*.6;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x-60,y);
+    await page.mouse.up();
+    await page.waitForTimeout(350);
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x,y-60);
+    const energy = () => page.locator('#boost-fill').evaluate(el=>parseFloat(el.style.width));
+    const before = await energy();
+    await page.waitForTimeout(180);
+    assert.ok(await energy() < before);
     await page.mouse.up();
   }
   await page.screenshot({ path: `/tmp/zer0-lane-playing-${width}.png`, fullPage: true });

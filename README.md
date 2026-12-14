@@ -21,7 +21,7 @@ Vite will print the local address in your terminal.
 - Up arrow, W or Space: boost
 - Down arrow or S: brake
 - Escape or P: pause and resume
-- Mobile controls support touch input
+- Swipe left or right once per lane. Swipe up or down and hold for boost or brake. Release to coast.
 
 ## Gameplay
 

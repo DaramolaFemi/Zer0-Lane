@@ -1,3 +1,4 @@
+import { skyline, coupe } from './scene.js';
 import { GameAudio } from './audio.js';
 import { createRun, updateRun, PLAYER_Y } from './engine.js';
 
@@ -9,11 +10,10 @@ const pointers = new Map();
 const mapping = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'boost', KeyW: 'boost', Space: 'boost', ArrowDown: 'brake', KeyS: 'brake' };
 const sprites = {};
 const spriteURLs = {
-  car: new URL('./assets/car.svg', import.meta.url).href,
   barrier: new URL('./assets/barrier.svg', import.meta.url).href,
   charge: new URL('./assets/charge.svg', import.meta.url).href
 };
-for (const name of ['car', 'barrier', 'charge']) {
+for (const name of ['barrier', 'charge']) {
   sprites[name] = new Image();
   sprites[name].src = spriteURLs[name];
   sprites[name].onload = () => render();
@@ -27,13 +27,19 @@ const audio = new GameAudio();
 const particles = [];
 let impact = 0;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let targetLane = null;
 function clearInput() {
   keys.clear(); pointers.clear();
-  document.querySelectorAll('[data-control]').forEach(b => b.classList.remove('pressed'));
+  targetLane = null;
 }
 function inputState() {
   const actions = new Set([...keys].map(key => mapping[key]));
-  for (const action of pointers.values()) actions.add(action);
+  for (const pointer of pointers.values()) actions.add(pointer.action);
+  if (actions.has('left') || actions.has('right')) targetLane = null;
+  if (targetLane !== null) {
+    const delta = (targetLane+.5)/5-run.x;
+    if (Math.abs(delta) > .004) actions.add(delta > 0 ? 'right' : 'left');
+  }
   return Object.fromEntries(['left', 'right', 'boost', 'brake'].map(action => [action, actions.has(action)]));
 }
 function updateSoundButton() {
@@ -71,15 +77,12 @@ function start(practice = false) {
   unlockAudio();
 }
 function showOverlay(kicker, title, copy, primary, secondary) {
+  $('run-message').textContent = '';
   $('overlay-kicker').textContent = kicker;
-  const [firstLine, secondLine] = title;
-  const emphasis = document.createElement('em');
-  emphasis.textContent = secondLine || '';
-  $('overlay-title').replaceChildren(document.createTextNode(firstLine), document.createElement('br'), emphasis);
+  $('overlay-title').textContent = title.join(' ');
   $('overlay-copy').textContent = copy;
   $('start-button').firstChild.textContent = primary + ' ';
   $('practice-button').textContent = secondary;
-  $('start-hint').textContent = state === 'paused' ? 'ESC TO RESUME' : 'A FRESH ROAD. ANOTHER SHOT.';
   $('overlay').hidden = false;
   $('start-button').focus({ preventScroll: true });
 }
@@ -92,7 +95,7 @@ function pause() {
   } else {
     audio.stop();
     state = 'paused'; $('game-status').textContent = 'RUN PAUSED';
-    showOverlay('TAKE YOUR TIME', ['Road can', 'wait.'], 'Your run is right where you left it.', 'KEEP DRIVING', 'End run');
+    showOverlay('TAKE YOUR TIME', ['Paused'], 'Your run is right where you left it.', 'KEEP DRIVING', 'End run');
   }
   $('pause-button').setAttribute('aria-label', state === 'paused' ? 'Resume game' : 'Pause game');
 }
@@ -105,8 +108,8 @@ function finish(abandoned = false) {
     try { localStorage.setItem('zer0lane_highscore', String(best)); } catch { /* The best score remains available for this session. */ }
   }
   $('game-status').textContent = 'RUN COMPLETE';
-  showOverlay(newBest ? 'A NEW PERSONAL BEST' : run.practice ? 'PRACTICE COMPLETE' : 'THAT’S YOUR RUN', abandoned ? ['Clocking', 'out.'] : ['End of', 'the road.'], `${score.toLocaleString()} points · ${Math.floor(run.distance)} m · ${run.nearMisses} near misses`, 'GO AGAIN', run.practice ? 'Back to night run' : 'Warm up in practice');
-  updateHUD();
+  showOverlay(newBest ? 'A NEW PERSONAL BEST' : run.practice ? 'PRACTICE COMPLETE' : 'THAT’S YOUR RUN', abandoned ? ['Run ended'] : ['Run over'], `${score.toLocaleString()} points · ${Math.floor(run.distance)} m · ${run.nearMisses} near misses`, 'GO AGAIN', run.practice ? 'Night run' : 'Practice');
+  updateHUD(); render();
 }
 $('start-button').addEventListener('click', () => state === 'paused' ? pause() : start(state === 'over' && run.practice));
 $('practice-button').addEventListener('click', () => state === 'paused' ? finish(true) : start(state === 'over' ? !run.practice : true));
@@ -120,18 +123,31 @@ window.addEventListener('keydown', event => {
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => { clearInput(); if (state === 'playing') pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInput(); if (state === 'playing') pause(); } });
-for (const button of document.querySelectorAll('[data-control]')) {
-  button.addEventListener('pointerdown', event => {
-    if (state !== 'playing') return;
-    event.preventDefault(); button.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, button.dataset.control); button.classList.add('pressed');
-  });
-  const release = event => {
-    pointers.delete(event.pointerId);
-    if (![...pointers.values()].includes(button.dataset.control)) button.classList.remove('pressed');
-  };
-  button.addEventListener('pointerup', release); button.addEventListener('pointercancel', release); button.addEventListener('lostpointercapture', release);
+// A flick commits one lane even when the finger lifts before the car arrives.
+const track = $('track');
+function swipe(event) {
+  const start = pointers.get(event.pointerId);
+  if (!start || start.action) return;
+  const dx = event.clientX-start.x, dy = event.clientY-start.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    const current = targetLane ?? Math.round(run.x*5-.5);
+    targetLane = Math.min(4, Math.max(0,current+Math.sign(dx)));
+    start.action = 'steer';
+  } else start.action = dy < 0 ? 'boost' : 'brake';
 }
+track.addEventListener('pointerdown', event => {
+  if(state !== 'playing' || event.target.closest('button') || event.button !== 0) return;
+  track.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+});
+track.addEventListener('pointermove',swipe);
+track.addEventListener('pointerup',event => {
+  swipe(event);
+  pointers.delete(event.pointerId);
+});
+for(const type of ['pointercancel','lostpointercapture'])
+  track.addEventListener(type,event => pointers.delete(event.pointerId));
 function resize() {
   const box = canvas.getBoundingClientRect(); width = box.width; height = box.height;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -150,53 +166,85 @@ function sprite(name, x, y, w, h) {
   const image = sprites[name];
   if (image?.complete && image.naturalWidth) ctx.drawImage(image, x - w / 2, y - h / 2, w, h);
 }
+let backdrop, sceneKey;
 function render() {
   if (!width || !height) return;
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#0e0c1c'; ctx.fillRect(0, 0, width, height);
-  const roadWidth = Math.min(width * .75, 430), left = (width - roadWidth) / 2;
-  const scale = height / 800, carScale = Math.min(roadWidth / 400, scale * 1.3);
-  const offset = (run.distance / .075 * scale) % 65;
-  ctx.fillStyle = '#191529'; ctx.fillRect(left, 0, roadWidth, height);
-  ctx.lineWidth = 1;
-  for (let side = 0; side < 2; side++) {
-    const edge = side ? left + roadWidth : left;
-    ctx.strokeStyle = '#9971cf'; ctx.beginPath(); ctx.moveTo(edge, 0); ctx.lineTo(edge, height); ctx.stroke();
-    ctx.strokeStyle = '#46305e'; ctx.beginPath(); ctx.moveTo(edge + (side ? 7 : -7), 0); ctx.lineTo(edge + (side ? 7 : -7), height); ctx.stroke();
-    for (let y = offset - 65; y < height; y += 65) {
-      ctx.fillStyle = '#6c4786'; ctx.fillRect(edge + (side ? 17 : -21), y, 4, 18);
+  const menu = state === 'menu';
+  const horizon = height * (menu ? .51 : .22);
+  const key = [canvas.width,canvas.height,menu].join('/');
+  if (sceneKey !== key) {
+    backdrop = skyline(width,height,horizon,canvas.width/width);
+    sceneKey = key;
+  }
+  ctx.drawImage(backdrop,0,0,width,horizon+1);
+  const center = width/2;
+  const roadWidth = Math.min(width*.94,height*1.22);
+  const scale = height/800;
+  // Project every object and road marking through the same depth curve.
+  function project(z){
+    const t = Math.max(0,z/PLAYER_Y);
+    const depth = .12*t+.88*t*t;
+    return {y:horizon+depth*(height*.75-horizon),w:roadWidth*(.075+.925*depth)};
+  }
+  const asphalt = ctx.createLinearGradient(0,horizon,0,height);
+  asphalt.addColorStop(0,'#a75791'); asphalt.addColorStop(.16,'#322454');
+  asphalt.addColorStop(.65,'#17162c'); asphalt.addColorStop(1,'#08091a');
+  ctx.fillStyle='#0a0920';ctx.fillRect(0,horizon,width,height);
+  function strip(a,b,l,r,color){
+    ctx.fillStyle=color;ctx.beginPath();
+    ctx.moveTo(center+l*a.w,a.y);ctx.lineTo(center+r*a.w,a.y);
+    ctx.lineTo(center+r*b.w,b.y);ctx.lineTo(center+l*b.w,b.y);
+    ctx.closePath();ctx.fill();
+  }
+  const top=project(0), bottom=project(1100);
+  strip(top,bottom,-.5,.5,asphalt);
+  for(const side of [-1,1]){
+    const rail=(a,b,l,r,color)=>strip(a,b,l*side,r*side,color);
+    rail(top,bottom,.5,.62,'#35244f');
+    rail(top,bottom,.49,.496,'#ffd694');
+    rail(top,bottom,.54,.56,'#e352bd');
+    rail(top,bottom,.56,.565,'#ffdfff');
+    rail(top,bottom,.59,.61,'#654ddf');
+    for(let i=0;i<60;i++) {
+      const x=.63+i*.05;
+      rail(top,bottom,x,x+.009,i%4?'#231735':'#453073');
     }
   }
-  ctx.strokeStyle = '#463954'; ctx.setLineDash([22, 43]); ctx.lineDashOffset = -offset;
-  for (let lane = 1; lane < 5; lane++) {
-    const x = left + lane * roadWidth / 5;
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  if (state === 'menu') {
-    sprite('barrier', left + roadWidth * .3, height * .23, 58 * carScale, 29 * carScale);
-    sprite('barrier', left + roadWidth * .9, height * .65, 58 * carScale, 29 * carScale);
-    sprite('charge', left + roadWidth * .7, height * .39, 30 * carScale, 30 * carScale);
-  } else {
-    for (const obstacle of run.obstacles) sprite('barrier', left + obstacle.x * roadWidth, obstacle.y * scale, 58 * carScale, 29 * carScale);
-    for (const cell of run.cells) sprite('charge', left + cell.x * roadWidth, cell.y * scale, 30 * carScale, 30 * carScale);
-  }
-  const x = left + run.x * roadWidth, y = PLAYER_Y * scale;
-  if (state !== 'menu') {
-    if (run.boosting && state === 'playing' && !reducedMotion) {
-      const gradient = ctx.createLinearGradient(0, y + 25 * carScale, 0, y + 115 * carScale);
-      gradient.addColorStop(0, '#b99aff80'); gradient.addColorStop(1, '#b99aff00');
-      ctx.fillStyle = gradient; ctx.fillRect(x - 12 * carScale, y + 25 * carScale, 24 * carScale, 90 * carScale);
+  const offset = run.distance/.075;
+  for(let z=offset%100-100;z<1100;z+=100){
+    const a=project(z),b=project(z+46);
+    for(const lane of [-.3,-.1,.1,.3])strip(a,b,lane-.003,lane+.003,'#d4caff99');
+    for(const s of [-1,1]){
+      strip(a,b,s*.5,s*.535,'#ff5b87');
+      if(z<0)continue;
+      const x=center+s*a.w*.58;
+      const lamp=a.w*.19;
+      ctx.fillStyle='#100d2a';ctx.fillRect(x,a.y-lamp,a.w*.008,lamp);
+      ctx.fillStyle='#ffe3ee';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.007);
+      ctx.fillStyle='#ff709622';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.021);
     }
-    ctx.save(); ctx.translate(x, y);
-    if (!reducedMotion) { const input = inputState(); ctx.rotate((Number(input.right) - Number(input.left)) * .09); }
-    ctx.shadowColor = '#b99aff50'; ctx.shadowBlur = 16;
-    if (run.invincible > 0 && Math.floor(run.elapsed * 8) % 2) ctx.globalAlpha = .4;
-    sprite('car', 0, 0, 40 * carScale, 73 * carScale); ctx.restore();
   }
+  if(menu){
+    coupe(ctx,center,height*.64,Math.min(width*.63,height*.49),false,0);
+    return;
+  }
+  for(const item of [...run.obstacles,...run.cells].sort((a,b)=>a.y-b.y)){
+    if(item.y<0)continue;
+    const p=project(item.y), x=center+(item.x-.5)*p.w;
+    const cell='collected' in item;
+    const size=p.w*(cell?.085:.145);
+    ctx.save();ctx.shadowBlur=12;ctx.shadowColor=cell?'#ba73ff':'#ff3838';
+    sprite(cell?'charge':'barrier',x,p.y-size*.25,size,cell?size:size*.5);
+    ctx.restore();
+  }
+  const input=inputState();
+  if(run.invincible>0 && Math.floor(run.elapsed*8)%2)ctx.globalAlpha=.45;
+  coupe(ctx,center+(run.x-.5)*roadWidth,PLAYER_Y*scale,roadWidth*.15,
+    run.boosting,reducedMotion?0:(Number(input.left)-Number(input.right))*.2);
+  ctx.globalAlpha=1;
   for (const p of particles) {
     ctx.globalAlpha = p.life / 0.45; ctx.fillStyle = p.color;
-    ctx.fillRect(left + p.x * roadWidth, p.y * scale, 2, 3);
+    ctx.fillRect(center + (p.x-.5) * roadWidth, p.y * scale, 2, 3);
   }
   ctx.globalAlpha = 1;
   if (impact > 0) {
@@ -215,7 +263,7 @@ function frame(time) {
       const events = updateRun(run, inputState(), 1 / 120); accumulator -= 1 / 120;
       for (const event of events) {
         feedback(event);
-        $('run-message').textContent = event === 'near' ? 'CLOSE CALL +100' : event === 'charge' ? 'BOOST REFILLED +50' : 'HIT / KEEP PRACTISING';
+        $('run-message').textContent = event === 'near' ? 'CLOSE CALL +100' : event === 'charge' ? 'CHARGE +50' : 'HIT / KEEP PRACTISING';
         messageUntil = time + 1300;
       }
       if (run.ended) finish();
@@ -231,6 +279,7 @@ function frame(time) {
     }
   }
   if (time > messageUntil) $('run-message').textContent = '';
-  render(); requestAnimationFrame(frame);
+  if (state === 'playing' || impact > 0 || particles.length) render();
+  requestAnimationFrame(frame);
 }
 updateSoundButton(); updateHUD(); resize(); requestAnimationFrame(frame);

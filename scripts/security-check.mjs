@@ -6,7 +6,7 @@ assert.match(html, /default-src 'none'/);
 assert.match(html, /script-src 'self'/);
 assert.match(html, /connect-src 'none'/);
 assert.doesNotMatch(html, /unsafe-eval|unsafe-inline/i);
-const files = ['main.js', 'engine.js', 'audio.js', 'index.html', ...readdirSync('assets').map(file => `assets/${file}`)];
+const files = ['main.js', 'scene.js', 'engine.js', 'audio.js', 'index.html', ...readdirSync('assets').map(file => `assets/${file}`)];
 for (const file of files) {
   const text = readFileSync(file, 'utf8');
   assert.doesNotMatch(text, /\b(?:eval|Function)\s*\(|\.innerHTML\s*=/, `${file}: unsafe code or HTML evaluation`);

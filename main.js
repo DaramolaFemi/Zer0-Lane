@@ -1,4 +1,4 @@
-import { skyline, coupe, wetRoad, streetLight } from './scene.js';
+import { skyline, coupe } from './scene.js';
 import { GameAudio } from './audio.js';
 import { createRun, updateRun, PLAYER_Y } from './engine.js';
 
@@ -167,8 +167,7 @@ function sprite(name, x, y, w, h) {
   if (image?.complete && image.naturalWidth) ctx.drawImage(image, x - w / 2, y - h / 2, w, h);
 }
 let backdrop, sceneKey;
-const light = streetLight();
-let surface;
+
 function render() {
   if (!width || !height) return;
   const menu = state === 'menu';
@@ -176,7 +175,6 @@ function render() {
   const key = [canvas.width,canvas.height,menu].join('/');
   if (sceneKey !== key) {
     backdrop = skyline(width,height,horizon,canvas.width/width);
-    surface = wetRoad(backdrop,width,height-horizon);
     sceneKey = key;
   }
   ctx.drawImage(backdrop,0,0,width,horizon+1);
@@ -189,7 +187,13 @@ function render() {
     const depth = .12*t+.88*t*t;
     return {y:horizon+depth*(height*.75-horizon),w:roadWidth*(.075+.925*depth)};
   }
-  ctx.drawImage(surface,0,horizon,width,height-horizon);
+  ctx.fillStyle='#101825';
+  ctx.fillRect(0,horizon,width,height-horizon);
+  const asphalt=ctx.createLinearGradient(0,horizon,0,height);
+  asphalt.addColorStop(0,'#69616a');
+  asphalt.addColorStop(.13,'#414650');
+  asphalt.addColorStop(.6,'#303640');
+  asphalt.addColorStop(1,'#222730');
   function strip(a,b,l,r,color){
     ctx.fillStyle=color;ctx.beginPath();
     ctx.moveTo(center+l*a.w,a.y);ctx.lineTo(center+r*a.w,a.y);
@@ -197,30 +201,44 @@ function render() {
     ctx.closePath();ctx.fill();
   }
   const top=project(0), bottom=project(1100);
-  strip(top,bottom,-.5,.5,'#14173133');
-  for(const side of [-1,1]){
-    const rail=(a,b,l,r,color)=>strip(a,b,l*side,r*side,color);
-    rail(top,bottom,.5,.62,'#182236');
-    rail(top,bottom,.49,.496,'#ffd694');
-    rail(top,bottom,.54,.56,'#bc629e');
-    rail(top,bottom,.56,.565,'#ffdfff');
-    rail(top,bottom,.59,.61,'#493f78');
-    rail(top,bottom,.62,1+width/top.w,'#060e2199');
+  strip(top,bottom,-.5,.5,asphalt);
+  // Faint wheel paths stay aligned with the five lanes at every depth.
+  for(const lane of [-.4,-.2,0,.2,.4]){
+    for(const track of [lane-.045,lane+.045]){
+      strip(top,bottom,track-.018,track+.018,'#080d150d');
+    }
   }
+  for(const side of [-1,1]){
+    const rail=(l,r,color)=>strip(top,bottom,l*side,r*side,color);
+    rail(.5,.55,'#252932');
+    rail(.486,.495,'#f0cd87');
+    rail(.55,.588,'#454a56');
+    rail(.55,.558,'#989da4');
+    rail(.572,.581,'#232936');
+    rail(.588,.595,'#747d89');
+  }
+  // Longer spacing reduces the frequency of passing markings and poles.
   const offset = run.distance/.075;
-  for(let z=offset%100-100;z<1100;z+=100){
-    const a=project(z),b=project(z+46);
-    for(const lane of [-.3,-.1,.1,.3])strip(a,b,lane-.003,lane+.003,'#d4caff99');
-    for(const s of [-1,1]){
-      strip(a,b,s*.5,s*.535,'#ea7184');
-      if(z<0)continue;
-      const x=center+s*a.w*.58;
-      const lamp=a.w*.26;
+  for(let z=offset%150-150;z<1100;z+=150){
+    const a=project(z),b=project(z+55);
+    for(const lane of [-.3,-.1,.1,.3]){
+      strip(a,b,lane-.0045,lane+.0045,'#d5d9dc');
+    }
+  }
+  for(let z=offset%300;z<1100;z+=300){
+    const a=project(z);
+    const lamp=a.w*.24;
+    for(const side of [-1,1]){
+      const x=center+side*a.w*.58;
       if(x < -lamp || x > width+lamp)continue;
-      ctx.fillStyle='#100d2a';ctx.fillRect(x,a.y-lamp,a.w*.008,lamp);
-      ctx.drawImage(light,x-s*a.w*.078-lamp*.64,a.y-lamp*1.64,lamp*1.28,lamp*2.56);
-      ctx.fillStyle='#fff2ce';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.007);
-      ctx.fillStyle='#ffce8822';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.021);
+      const y=a.y-lamp;
+      ctx.fillStyle='#222936';
+      ctx.fillRect(x,y,side*a.w*.007,lamp);
+      ctx.fillRect(x,y,-side*a.w*.087,a.w*.006);
+      ctx.fillStyle='#656c76';
+      ctx.fillRect(x,y,side*a.w*.002,lamp);
+      ctx.fillStyle='#ffe5b6';
+      ctx.fillRect(x-side*a.w*.055,y+a.w*.006,-side*a.w*.032,a.w*.006);
     }
   }
   if(menu){
@@ -282,3 +300,4 @@ function frame(time) {
   requestAnimationFrame(frame);
 }
 updateSoundButton(); updateHUD(); resize(); requestAnimationFrame(frame);
+

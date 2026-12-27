@@ -1,4 +1,4 @@
-import { skyline, coupe } from './scene.js';
+import { skyline, coupe, wetRoad, streetLight } from './scene.js';
 import { GameAudio } from './audio.js';
 import { createRun, updateRun, PLAYER_Y } from './engine.js';
 
@@ -167,6 +167,8 @@ function sprite(name, x, y, w, h) {
   if (image?.complete && image.naturalWidth) ctx.drawImage(image, x - w / 2, y - h / 2, w, h);
 }
 let backdrop, sceneKey;
+const light = streetLight();
+let surface;
 function render() {
   if (!width || !height) return;
   const menu = state === 'menu';
@@ -174,6 +176,7 @@ function render() {
   const key = [canvas.width,canvas.height,menu].join('/');
   if (sceneKey !== key) {
     backdrop = skyline(width,height,horizon,canvas.width/width);
+    surface = wetRoad(backdrop,width,height-horizon);
     sceneKey = key;
   }
   ctx.drawImage(backdrop,0,0,width,horizon+1);
@@ -186,10 +189,7 @@ function render() {
     const depth = .12*t+.88*t*t;
     return {y:horizon+depth*(height*.75-horizon),w:roadWidth*(.075+.925*depth)};
   }
-  const asphalt = ctx.createLinearGradient(0,horizon,0,height);
-  asphalt.addColorStop(0,'#a75791'); asphalt.addColorStop(.16,'#322454');
-  asphalt.addColorStop(.65,'#17162c'); asphalt.addColorStop(1,'#08091a');
-  ctx.fillStyle='#0a0920';ctx.fillRect(0,horizon,width,height);
+  ctx.drawImage(surface,0,horizon,width,height-horizon);
   function strip(a,b,l,r,color){
     ctx.fillStyle=color;ctx.beginPath();
     ctx.moveTo(center+l*a.w,a.y);ctx.lineTo(center+r*a.w,a.y);
@@ -197,31 +197,30 @@ function render() {
     ctx.closePath();ctx.fill();
   }
   const top=project(0), bottom=project(1100);
-  strip(top,bottom,-.5,.5,asphalt);
+  strip(top,bottom,-.5,.5,'#14173133');
   for(const side of [-1,1]){
     const rail=(a,b,l,r,color)=>strip(a,b,l*side,r*side,color);
-    rail(top,bottom,.5,.62,'#35244f');
+    rail(top,bottom,.5,.62,'#182236');
     rail(top,bottom,.49,.496,'#ffd694');
-    rail(top,bottom,.54,.56,'#e352bd');
+    rail(top,bottom,.54,.56,'#bc629e');
     rail(top,bottom,.56,.565,'#ffdfff');
-    rail(top,bottom,.59,.61,'#654ddf');
-    for(let i=0;i<60;i++) {
-      const x=.63+i*.05;
-      rail(top,bottom,x,x+.009,i%4?'#231735':'#453073');
-    }
+    rail(top,bottom,.59,.61,'#493f78');
+    rail(top,bottom,.62,1+width/top.w,'#060e2199');
   }
   const offset = run.distance/.075;
   for(let z=offset%100-100;z<1100;z+=100){
     const a=project(z),b=project(z+46);
     for(const lane of [-.3,-.1,.1,.3])strip(a,b,lane-.003,lane+.003,'#d4caff99');
     for(const s of [-1,1]){
-      strip(a,b,s*.5,s*.535,'#ff5b87');
+      strip(a,b,s*.5,s*.535,'#ea7184');
       if(z<0)continue;
       const x=center+s*a.w*.58;
-      const lamp=a.w*.19;
+      const lamp=a.w*.26;
+      if(x < -lamp || x > width+lamp)continue;
       ctx.fillStyle='#100d2a';ctx.fillRect(x,a.y-lamp,a.w*.008,lamp);
-      ctx.fillStyle='#ffe3ee';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.007);
-      ctx.fillStyle='#ff709622';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.021);
+      ctx.drawImage(light,x-s*a.w*.078-lamp*.64,a.y-lamp*1.64,lamp*1.28,lamp*2.56);
+      ctx.fillStyle='#fff2ce';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.007);
+      ctx.fillStyle='#ffce8822';ctx.fillRect(x,a.y-lamp,-s*a.w*.078,a.w*.021);
     }
   }
   if(menu){

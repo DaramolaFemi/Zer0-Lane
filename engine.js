@@ -1,6 +1,6 @@
 export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export function createRun(practice = false) {
-  return { practice, x: 0.5, distance: 0, score: 0, elapsed: 0, speed: 0, energy: 100, boosting: false, obstacles: [], cells: [], spawnIn: 1.2, rows: 0, invincible: 0, ended: false, nearMisses: 0 };
+  return { practice, x: 0.5, distance: 0, score: 0, elapsed: 0, speed: 0, energy: 100, bonus: 0, boosting: false, obstacles: [], cells: [], spawnIn: 1.2, rows: 0, invincible: 0, ended: false, nearMisses: 0 };
 }
 // Coordinates use a fixed logical road. Rendering scales without changing physics.
 export const ROAD_WIDTH = 400;
@@ -12,8 +12,11 @@ export function updateRun(run, input, dt, random = Math.random) {
   run.invincible = Math.max(0, run.invincible - dt);
   const steering = Number(input.right) - Number(input.left);
   run.x = clamp(run.x + steering * 0.92 * dt, 0.065, 0.935);
-  run.boosting = input.boost && !input.brake && run.energy > 0;
-  run.energy = clamp(run.energy + (run.boosting ? -34 : 12) * dt, 0, 100);
+  run.boosting = input.boost && !input.brake && (run.bonus > 0 || run.energy > 0);
+  // Spend banked boost first. Braking or releasing boost preserves it.
+  const spent = run.boosting ? Math.min(dt, run.bonus) : 0;
+  run.bonus -= spent;
+  run.energy = clamp(run.energy + (run.boosting ? -34 * (dt - spent) : 12 * dt), 0, 100);
   const base = Math.min(420, 235 + run.distance * 0.08);
   const target = input.brake ? base * 0.52 : run.boosting ? base * 1.6 : base;
   run.speed += (target - run.speed) * (1 - Math.exp(-7 * dt));
@@ -31,7 +34,7 @@ export function updateRun(run, input, dt, random = Math.random) {
       const lane = candidates.splice(index, 1)[0];
       run.obstacles.push({ x: (lane + 0.5) / 5, y: -50, passed: false });
     }
-    if (run.rows % 3 === 0) run.cells.push({ x: (freeLane + 0.5) / 5, y: -50 });
+    if (run.rows % 2 === 1) run.cells.push({ kind: 'charge', collected: false, x: (freeLane + 0.5) / 5, y: -50 });
     // Keep consecutive rows far enough apart to cross the road at top speed.
     run.spawnIn = Math.max(1.05, 1.65 - run.distance / 1800);
   }
@@ -54,10 +57,13 @@ export function updateRun(run, input, dt, random = Math.random) {
     const previousY = cell.y;
     cell.y += travel;
     if (!cell.collected && previousY < PLAYER_Y + 42 && cell.y > PLAYER_Y - 42 && Math.abs(cell.x - run.x) * ROAD_WIDTH < 32) {
-      cell.collected = true; run.energy = clamp(run.energy + 35, 0, 100); run.score += 50; events.push('charge');
+      cell.collected = true;
+      run.bonus += 2;
+      run.energy = clamp(run.energy + 35, 0, 100); run.score += 50; events.push('charge');
     }
   }
   run.obstacles = run.obstacles.filter(o => o.y < 850);
   run.cells = run.cells.filter(c => c.y < 850 && !c.collected);
   return events;
 }
+

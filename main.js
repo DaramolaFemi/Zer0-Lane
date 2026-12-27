@@ -159,6 +159,12 @@ function updateHUD() {
   $('score').textContent = String(Math.floor(run.score)).padStart(6, '0');
   $('distance').textContent = Math.floor(run.distance).toLocaleString();
   $('speed').textContent = state === 'menu' ? '0' : Math.round(run.speed * .48);
+  const label = $('boost-label');
+  const caption = run.bonus > .001 ? '+' + Math.ceil(run.bonus) + 's BOOST' : 'BOOST';
+  if (label.textContent !== caption) {
+    label.textContent = caption;
+    label.style.color = run.bonus > .001 ? '#d5baff' : '';
+  }
   $('boost-fill').style.width = run.energy + '%';
   $('best').textContent = String(best).padStart(6, '0');
 }
@@ -248,9 +254,9 @@ function render() {
   for(const item of [...run.obstacles,...run.cells].sort((a,b)=>a.y-b.y)){
     if(item.y<0)continue;
     const p=project(item.y), x=center+(item.x-.5)*p.w;
-    const cell='collected' in item;
-    const size=p.w*(cell?.085:.145);
-    ctx.save();ctx.shadowBlur=12;ctx.shadowColor=cell?'#ba73ff':'#ff3838';
+    const cell=item.kind === 'charge';
+    const size=p.w*(cell ? .11 : .145);
+    ctx.save();ctx.shadowBlur=cell ? 4 : 12;ctx.shadowColor=cell?'#ba73ff':'#ff3838';
     sprite(cell?'charge':'barrier',x,p.y-size*.25,size,cell?size:size*.5);
     ctx.restore();
   }
@@ -280,7 +286,7 @@ function frame(time) {
       const events = updateRun(run, inputState(), 1 / 120); accumulator -= 1 / 120;
       for (const event of events) {
         feedback(event);
-        $('run-message').textContent = event === 'near' ? 'CLOSE CALL +100' : event === 'charge' ? 'CHARGE +50' : 'HIT / KEEP PRACTISING';
+        $('run-message').textContent = event === 'near' ? 'CLOSE CALL +100' : event === 'charge' ? 'BOOST +2s   ·   +50 PTS' : 'HIT / KEEP PRACTISING';
         messageUntil = time + 1300;
       }
       if (run.ended) finish();
